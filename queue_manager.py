@@ -95,6 +95,25 @@ class PrintQueueManager:
                 return self._items[index]
             return None
 
+    def get_item_by_id(self, item_id: str) -> Optional[PrintItem]:
+        with self._lock:
+            for item in self._items:
+                if item.id == item_id:
+                    return item
+            return None
+
+    def replace_item_with_items(self, item_id: str, new_items: List[PrintItem]) -> bool:
+        """Thay thế một mục trong hàng đợi bằng danh sách các mục mới tại đúng vị trí đó."""
+        if not new_items:
+            return False
+        with self._lock:
+            for idx, item in enumerate(self._items):
+                if item.id == item_id:
+                    self._items[idx : idx + 1] = new_items
+                    self._notify()
+                    return True
+            return False
+
     def remove_item(self, index: int) -> bool:
         with self._lock:
             if 0 <= index < len(self._items):

@@ -765,7 +765,7 @@ class PrinterService:
             print(f"Fallback Word từ COM sang ShellExecute do: {msg}")
 
         # 4. Định dạng Excel
-        elif ext in [".xlsx", ".xls"]:
+        elif ext in [".xlsx", ".xls", ".xlsm"]:
             success, msg = cls._print_excel_com(abs_path, printer_name, copies=copies, settings=settings)
             if success:
                 return True, msg

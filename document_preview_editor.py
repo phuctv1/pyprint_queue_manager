@@ -438,7 +438,7 @@ class OfficeFaithfulPreviewComponent(ctk.CTkFrame):
                     word.Quit()
                     del doc
                     del word
-                elif ext in [".xlsx", ".xls"]:
+                elif ext in [".xlsx", ".xls", ".xlsm"]:
                     excel = win32com.client.DispatchEx("Excel.Application")
                     excel.Visible = False
                     excel.DisplayAlerts = False
@@ -1010,8 +1010,8 @@ class DocumentPreviewEditorView(ctk.CTkFrame):
             self.editor_component = PdfDocumentViewerComponent(body_container, filepath=self.filepath)
             self.editor_component.pack(fill="both", expand=True)
 
-        # 2. Tệp Word (.docx, .doc) và Excel (.xlsx, .xls)
-        elif self.file_type in [".doc", ".docx", ".xls", ".xlsx"]:
+        # 2. Tệp Word (.docx, .doc) và Excel (.xlsx, .xls, .xlsm)
+        elif self.file_type in [".doc", ".docx", ".xls", ".xlsx", ".xlsm"]:
             self.editor_component = OfficeFaithfulPreviewComponent(body_container, filepath=self.filepath)
             self.editor_component.pack(fill="both", expand=True)
 

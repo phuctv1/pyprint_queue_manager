@@ -312,7 +312,7 @@ class OfficePrintSettingsDialog(ctk.CTkToplevel):
             self.mode = self.current_settings["mode"]
         elif self.item:
             ext = os.path.splitext(self.item.filepath)[1].lower()
-            self.mode = "xlsx" if ext in [".xls", ".xlsx"] else "docx"
+            self.mode = "xlsx" if ext in [".xls", ".xlsx", ".xlsm"] else "docx"
         else:
             self.mode = "docx"
 
@@ -406,10 +406,9 @@ class OfficePrintSettingsDialog(ctk.CTkToplevel):
 
         # Checkbox áp dụng cho tất cả file cùng định dạng
         self.var_apply_all = tk.BooleanVar(value=False)
-        ext_desc = "Word (.docx)" if self.mode == "docx" else "Excel (.xlsx)"
         self.chk_apply_all = ctk.CTkCheckBox(
             container,
-            text=f"Áp dụng cho tất cả file {ext_desc}",
+            text=self._get_apply_all_label(),
             variable=self.var_apply_all,
             font=ctk.CTkFont(family="Segoe UI", size=11),
             checkbox_width=18,
@@ -476,6 +475,14 @@ class OfficePrintSettingsDialog(ctk.CTkToplevel):
             if hasattr(self, "dd_scaling"):
                 self.current_settings["scaling"] = self.dd_scaling.get_selected()
 
+    def _get_apply_all_label(self) -> str:
+        if self.item:
+            ext = os.path.splitext(self.item.filepath)[1].lower()
+            if ext == ".pdf":
+                return "Áp dụng cho tất cả file PDF (.pdf)"
+        ext_desc = "Word (.docx)" if self.mode == "docx" else "Excel (.xlsx)"
+        return f"Áp dụng cho tất cả file {ext_desc}"
+
     def _toggle_mode(self):
         self._collect_current_settings()
         self.mode = "xlsx" if self.mode == "docx" else "docx"
@@ -485,8 +492,7 @@ class OfficePrintSettingsDialog(ctk.CTkToplevel):
             self.mode_btn.configure(text=f"[{'Word Mode' if self.mode == 'docx' else 'Excel Mode'}]")
 
         if hasattr(self, "chk_apply_all"):
-            ext_desc = "Word (.docx)" if self.mode == "docx" else "Excel (.xlsx)"
-            self.chk_apply_all.configure(text=f"Áp dụng cho tất cả file {ext_desc}")
+            self.chk_apply_all.configure(text=self._get_apply_all_label())
 
         for w in self.body_frame.winfo_children():
             w.destroy()

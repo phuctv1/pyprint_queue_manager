@@ -51,29 +51,19 @@ def detect_file_page_count(filepath: str) -> int:
                 pass
             return 1
 
-    # 3. Tệp Word .docx: Đọc thẻ <Pages> trong docProps/app.xml (siêu nhanh)
-    if ext == ".docx":
+    # 3. Tệp Word .docx/.doc: Đọc số trang
+    if ext in [".docx", ".doc"]:
         try:
-            import zipfile
-            import xml.etree.ElementTree as ET
-            with zipfile.ZipFile(filepath, "r") as z:
-                if "docProps/app.xml" in z.namelist():
-                    app_xml = z.read("docProps/app.xml")
-                    root = ET.fromstring(app_xml)
-                    for elem in root.iter():
-                        if elem.tag.endswith("Pages") and elem.text and elem.text.isdigit():
-                            return max(1, int(elem.text))
+            from word_splitter import get_word_page_count
+            return get_word_page_count(filepath)
         except Exception:
             pass
 
-    # 4. Tệp Excel .xlsx: Đọc số sheet từ openpyxl hoặc docProps
-    if ext in [".xlsx", ".xls"]:
+    # 4. Tệp Excel .xlsx/.xlsm/.xls: Đọc số sheet
+    if ext in [".xlsx", ".xls", ".xlsm"]:
         try:
-            import openpyxl
-            wb = openpyxl.load_workbook(filepath, read_only=True)
-            num_sheets = len(wb.sheetnames)
-            wb.close()
-            return max(1, num_sheets)
+            from excel_splitter import get_excel_sheet_count
+            return get_excel_sheet_count(filepath)
         except Exception:
             pass
 
@@ -98,6 +88,7 @@ class PrintItem:
     file_size_str: str = ""
     file_type: str = ""
     page_count: int = 1
+    sheet_count: int = 1
     status: PrintStatus = PrintStatus.PENDING
     status_detail: str = ""
     copies: int = 1
@@ -115,6 +106,8 @@ class PrintItem:
                 self.file_size_bytes = os.path.getsize(self.filepath)
                 self.file_size_str = self._format_size(self.file_size_bytes)
                 self.page_count = detect_file_page_count(self.filepath)
+                if self.is_excel():
+                    self.sheet_count = max(1, self.page_count)
             except Exception:
                 pass
 
@@ -138,6 +131,8 @@ class PrintItem:
                 self.page_count = detect_file_page_count(self.filepath)
             except Exception:
                 self.page_count = 1
+        if self.is_excel():
+            self.sheet_count = max(1, self.page_count)
 
     @staticmethod
     def _format_size(size_bytes: int) -> str:
@@ -190,9 +185,29 @@ class PrintItem:
     def get_added_time_str(self) -> str:
         return self.added_at.strftime("%H:%M:%S")
 
+    def is_excel(self) -> bool:
+        """Kiểm tra file có phải là bảng tính Excel hay không."""
+        return self.file_type.lower() in [".xlsx", ".xls", ".xlsm"]
+
+    def is_multi_sheet_excel(self) -> bool:
+        """Kiểm tra file Excel có nhiều hơn 1 sheet để hỗ trợ tách sheet."""
+        return self.is_excel() and self.sheet_count > 1
+
+    def is_word(self) -> bool:
+        """Kiểm tra file có phải là tài liệu Word hay không."""
+        return self.file_type.lower() in [".docx", ".doc"]
+
+    def is_multi_page_word(self) -> bool:
+        """Kiểm tra file Word có nhiều hơn 1 trang để hỗ trợ tách page."""
+        return self.is_word() and self.page_count > 1
+
+    def is_splittable_word(self) -> bool:
+        """Kiểm tra file Word có thể thử tách page (nhiều trang hoặc .doc chưa đo được bằng XML)."""
+        return self.is_word() and (self.page_count > 1 or self.file_type.lower() == ".doc")
+
     def is_editable(self) -> bool:
         """Kiểm tra xem file có hỗ trợ chỉnh sửa trực tiếp không."""
-        return self.file_type.lower() in [".docx", ".doc", ".xlsx", ".xls"]
+        return self.file_type.lower() in [".docx", ".doc", ".xlsx", ".xls", ".xlsm"]
 
     def mark_printed(self, elapsed: float):
         self.printed_at = datetime.datetime.now()

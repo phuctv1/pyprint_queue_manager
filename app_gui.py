@@ -1,13 +1,17 @@
 import datetime
 import os
+import shutil
 import subprocess
 import sys
+import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Dict, List, Optional
 
 import customtkinter as ctk
 
+from excel_splitter import split_excel_sheets
+from word_splitter import split_word_pages
 from models import PrintItem, PrintStatus
 from print_engine import EngineState, PrintEngine
 from printer_service import PrinterService
@@ -49,14 +53,17 @@ class ModernPrintApp(ctk.CTk):
         self.engine.on_progress = self._on_progress_update
         self.engine.on_finished = self._on_print_finished
 
-        # Biến trạng thái kéo thả bảng
+        # Biến trạng thái kéo thả bảng & tách sheet
         self._tree_drag_item = None
         self._print_settings_dialog: Optional[OfficePrintSettingsDialog] = None
+        self._is_splitting: bool = False
+        self._split_temp_dirs: List[str] = []
 
         # Khởi tạo giao diện người dùng
         self._setup_styles()
         self._build_ui()
         self._bind_shortcuts()
+        self.protocol("WM_DELETE_WINDOW", self._on_closing)
 
         # Quét danh sách máy in ban đầu
         self.refresh_printers()
@@ -258,10 +265,10 @@ class ModernPrintApp(ctk.CTk):
         queue_card.grid_rowconfigure(1, weight=1)
         self.queue_card = queue_card
 
-        # Thanh công cụ Hàng đợi (Toolbar)
+        # Thanh công cụ Hàng đợi (Toolbar: 2 hàng gọn gàng tránh tràn nút ở màn hình nhỏ)
         toolbar = ctk.CTkFrame(queue_card, fg_color="transparent")
         toolbar.grid(row=0, column=0, sticky="ew", padx=12, pady=(10, 8))
-        toolbar.grid_columnconfigure(1, weight=1)
+        toolbar.grid_columnconfigure(0, weight=1)
 
         # Tiêu đề hàng đợi + thống kê số lượng
         self.lbl_queue_title = ctk.CTkLabel(
@@ -270,11 +277,11 @@ class ModernPrintApp(ctk.CTk):
             font=ctk.CTkFont(family="Segoe UI", size=14, weight="bold"),
             text_color=("#0f172a", "#f8fafc"),
         )
-        self.lbl_queue_title.grid(row=0, column=0, sticky="w", padx=(0, 16))
+        self.lbl_queue_title.grid(row=0, column=0, sticky="w", pady=(0, 6))
 
         # Các nút thao tác với file
         btns_frame = ctk.CTkFrame(toolbar, fg_color="transparent")
-        btns_frame.grid(row=0, column=1, sticky="e")
+        btns_frame.grid(row=1, column=0, sticky="ew")
 
         # Nút Print Settings nằm bên trái nút Thêm File (yêu cầu #4)
         self.btn_print_settings = ctk.CTkButton(
@@ -289,6 +296,34 @@ class ModernPrintApp(ctk.CTk):
             state="disabled",
         )
         self.btn_print_settings.pack(side="left", padx=3)
+
+        # Nút Tách Sheet cho file Excel nhiều sheet
+        self.btn_split_sheets = ctk.CTkButton(
+            btns_frame,
+            text="📑 Tách Sheet",
+            width=108,
+            height=30,
+            command=self._on_split_sheets_click,
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            fg_color=("#0d9488", "#0f766e"),
+            hover_color=("#0f766e", "#115e59"),
+            state="disabled",
+        )
+        self.btn_split_sheets.pack(side="left", padx=3)
+
+        # Nút Tách Page cho file Word nhiều trang
+        self.btn_split_pages = ctk.CTkButton(
+            btns_frame,
+            text="📄 Tách Page",
+            width=108,
+            height=30,
+            command=self._on_split_pages_click,
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            fg_color=("#7c3aed", "#6d28d9"),
+            hover_color=("#6d28d9", "#5b21b6"),
+            state="disabled",
+        )
+        self.btn_split_pages.pack(side="left", padx=3)
 
         self.btn_add_files = ctk.CTkButton(
             btns_frame,
@@ -450,11 +485,12 @@ class ModernPrintApp(ctk.CTk):
         self.tree.bind("<ButtonRelease-1>", self._on_tree_button_release)
         self.tree.bind("<Double-1>", self._on_tree_double_click)
         self.tree.bind("<Button-3>", self._on_tree_right_click)
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self._update_split_button_state())
 
         # Gợi ý kéo thả file ở chân bảng
         drag_hint = ctk.CTkLabel(
             queue_card,
-            text="💡 Gợi ý: Bạn có thể kéo & thả file trực tiếp vào đây | Click vào cột 'Xem trước' để xem & sửa tài liệu trực tiếp",
+            text="💡 Gợi ý: Kéo & thả file vào đây | Click 'Xem trước' để xem & sửa | Excel nhiều sheet hỗ trợ '📑 Tách Sheet' | Word nhiều trang hỗ trợ '📄 Tách Page'",
             font=ctk.CTkFont(family="Segoe UI", size=11, slant="italic"),
             text_color=("#64748b", "#94a3b8"),
         )
@@ -465,6 +501,8 @@ class ModernPrintApp(ctk.CTk):
         self.context_menu.add_command(label="🔍 Xem trước & Chỉnh sửa", command=self._open_preview_selected)
         self.context_menu.add_command(label="🔢 Điều chỉnh số bản in...", command=self._edit_copies_selected)
         self.context_menu.add_command(label="⚙️ Print Settings...", command=self._on_print_settings_click)
+        self.context_menu.add_command(label="📑 Tách Sheet Excel", command=self._on_split_sheets_click)
+        self.context_menu.add_command(label="📄 Tách Page Word", command=self._on_split_pages_click)
         self.context_menu.add_separator()
         self.context_menu.add_command(label="👁️ Mở bằng phần mềm mặc định", command=self._on_tree_double_click)
         self.context_menu.add_command(label="📂 Mở thư mục chứa file", command=self._open_file_directory)
@@ -655,8 +693,8 @@ class ModernPrintApp(ctk.CTk):
 
     def _on_window_drop_files(self, files):
         """Xử lý danh sách file được thả từ Windows Explorer."""
-        if self.engine.state == EngineState.RUNNING:
-            messagebox.showwarning("Cảnh báo", "Đang trong tiến trình in ấn, vui lòng đợi hoàn thành hoặc hủy trước khi thêm file!")
+        if self.engine.state == EngineState.RUNNING or self._is_splitting:
+            messagebox.showwarning("Cảnh báo", "Đang trong tiến trình xử lý, vui lòng đợi hoàn thành trước khi thêm file!")
             return
 
         added_paths = []
@@ -679,8 +717,9 @@ class ModernPrintApp(ctk.CTk):
                         added_paths.append(os.path.join(root, f))
 
         if added_paths:
-            self.queue_mgr.add_files(added_paths)
-            self._add_log(f"Đã thêm {len(added_paths)} file từ thao tác Kéo & Thả.", "info")
+            added_items = self.queue_mgr.add_files(added_paths)
+            self._add_log(f"Đã thêm {len(added_items)} file từ thao tác Kéo & Thả.", "info")
+            self._notify_added_splittable_items(added_items)
 
     def _bind_shortcuts(self):
         """Gán phím tắt tiện lợi."""
@@ -798,16 +837,32 @@ class ModernPrintApp(ctk.CTk):
 
     # ================== HÀNG ĐỢI LOGIC & SẮP XẾP ==================
 
+    def _notify_added_splittable_items(self, added_items: List[PrintItem]):
+        """Ghi log gợi ý khi có file Excel nhiều sheet hoặc file Word nhiều trang được thêm vào hàng đợi."""
+        for it in added_items:
+            if it.is_multi_sheet_excel():
+                self._add_log(
+                    f"📑 Phát hiện file Excel nhiều sheet: '{it.filename}' ({it.sheet_count} sheet). "
+                    "Nhấn nút '📑 Tách Sheet' để tách từng sheet thành file riêng trước khi in.",
+                    "info",
+                )
+            elif it.is_multi_page_word():
+                self._add_log(
+                    f"📄 Phát hiện file Word nhiều trang: '{it.filename}' ({it.page_count} trang). "
+                    "Nhấn nút '📄 Tách Page' để tách từng trang thành file riêng trước khi in.",
+                    "info",
+                )
+
     def _on_add_files_click(self):
-        if self.engine.state == EngineState.RUNNING:
-            messagebox.showwarning("Cảnh báo", "Không thể thêm file khi đang in!")
+        if self.engine.state == EngineState.RUNNING or self._is_splitting:
+            messagebox.showwarning("Cảnh báo", "Không thể thêm file khi đang xử lý!")
             return
 
         filetypes = [
-            ("Tất cả định dạng hỗ trợ", "*.pdf;*.docx;*.doc;*.xlsx;*.xls;*.pptx;*.ppt;*.txt;*.png;*.jpg;*.jpeg;*.bmp"),
+            ("Tất cả định dạng hỗ trợ", "*.pdf;*.docx;*.doc;*.xlsx;*.xls;*.xlsm;*.pptx;*.ppt;*.txt;*.png;*.jpg;*.jpeg;*.bmp"),
             ("Tài liệu PDF (*.pdf)", "*.pdf"),
             ("Tài liệu Word (*.docx;*.doc)", "*.docx;*.doc"),
-            ("Bảng tính Excel (*.xlsx;*.xls)", "*.xlsx;*.xls"),
+            ("Bảng tính Excel (*.xlsx;*.xls;*.xlsm)", "*.xlsx;*.xls;*.xlsm"),
             ("Tệp văn bản (*.txt;*.log;*.csv)", "*.txt;*.log;*.csv"),
             ("Tệp hình ảnh (*.png;*.jpg;*.jpeg;*.bmp)", "*.png;*.jpg;*.jpeg;*.bmp"),
             ("Tất cả các tệp (*.*)", "*.*"),
@@ -817,18 +872,20 @@ class ModernPrintApp(ctk.CTk):
             filetypes=filetypes
         )
         if files:
-            self.queue_mgr.add_files(list(files))
-            self._add_log(f"Đã thêm {len(files)} file vào hàng đợi.", "info")
+            added_items = self.queue_mgr.add_files(list(files))
+            self._add_log(f"Đã thêm {len(added_items)} file vào hàng đợi.", "info")
+            self._notify_added_splittable_items(added_items)
 
     def _on_add_folder_click(self):
-        if self.engine.state == EngineState.RUNNING:
-            messagebox.showwarning("Cảnh báo", "Không thể thêm file khi đang in!")
+        if self.engine.state == EngineState.RUNNING or self._is_splitting:
+            messagebox.showwarning("Cảnh báo", "Không thể thêm file khi đang xử lý!")
             return
 
         folder = filedialog.askdirectory(title="Chọn thư mục chứa tài liệu in")
         if folder:
             added = self.queue_mgr.add_folder(folder, recursive=False)
             self._add_log(f"Đã thêm {len(added)} file từ thư mục '{os.path.basename(folder)}'.", "info")
+            self._notify_added_splittable_items(added)
 
     def _get_selected_tree_indices(self) -> List[int]:
         selected = self.tree.selection()
@@ -840,8 +897,8 @@ class ModernPrintApp(ctk.CTk):
 
     def _on_move_up_click(self):
         """Di chuyển file lên trên 1 vị trí."""
-        if self.engine.state == EngineState.RUNNING:
-            messagebox.showwarning("Cảnh báo", "Không thể thay đổi vị trí khi đang in!")
+        if self.engine.state == EngineState.RUNNING or self._is_splitting:
+            messagebox.showwarning("Cảnh báo", "Không thể thay đổi vị trí khi đang xử lý!")
             return
 
         indices = self._get_selected_tree_indices()
@@ -854,8 +911,8 @@ class ModernPrintApp(ctk.CTk):
 
     def _on_move_down_click(self):
         """Di chuyển file xuống dưới 1 vị trí."""
-        if self.engine.state == EngineState.RUNNING:
-            messagebox.showwarning("Cảnh báo", "Không thể thay đổi vị trí khi đang in!")
+        if self.engine.state == EngineState.RUNNING or self._is_splitting:
+            messagebox.showwarning("Cảnh báo", "Không thể thay đổi vị trí khi đang xử lý!")
             return
 
         indices = self._get_selected_tree_indices()
@@ -872,7 +929,7 @@ class ModernPrintApp(ctk.CTk):
 
     def _on_move_top_click(self):
         """Đưa file lên đầu hàng đợi."""
-        if self.engine.state == EngineState.RUNNING:
+        if self.engine.state == EngineState.RUNNING or self._is_splitting:
             return
         indices = self._get_selected_tree_indices()
         if not indices or indices[0] == 0:
@@ -882,7 +939,7 @@ class ModernPrintApp(ctk.CTk):
 
     def _on_move_bottom_click(self):
         """Đưa file xuống cuối hàng đợi."""
-        if self.engine.state == EngineState.RUNNING:
+        if self.engine.state == EngineState.RUNNING or self._is_splitting:
             return
         indices = self._get_selected_tree_indices()
         if not indices:
@@ -892,8 +949,8 @@ class ModernPrintApp(ctk.CTk):
 
     def _on_remove_selected_click(self):
         """Xóa các file được chọn khỏi hàng đợi."""
-        if self.engine.state == EngineState.RUNNING:
-            messagebox.showwarning("Cảnh báo", "Không thể xóa file khi đang in!")
+        if self.engine.state == EngineState.RUNNING or self._is_splitting:
+            messagebox.showwarning("Cảnh báo", "Không thể xóa file khi đang xử lý!")
             return
 
         indices = self._get_selected_tree_indices()
@@ -905,8 +962,8 @@ class ModernPrintApp(ctk.CTk):
 
     def _on_clear_all_click(self):
         """Xóa toàn bộ hàng đợi."""
-        if self.engine.state == EngineState.RUNNING:
-            messagebox.showwarning("Cảnh báo", "Không thể xóa toàn bộ khi đang in!")
+        if self.engine.state == EngineState.RUNNING or self._is_splitting:
+            messagebox.showwarning("Cảnh báo", "Không thể xóa toàn bộ khi đang xử lý!")
             return
 
         if not self.queue_mgr.get_items():
@@ -918,7 +975,7 @@ class ModernPrintApp(ctk.CTk):
 
     def _on_reset_status_click(self):
         """Đặt lại trạng thái của tất cả các file về 'Chờ in' để in lại."""
-        if self.engine.state == EngineState.RUNNING:
+        if self.engine.state == EngineState.RUNNING or self._is_splitting:
             return
         self.queue_mgr.reset_statuses()
         self.progress_bar.set(0)
@@ -940,15 +997,22 @@ class ModernPrintApp(ctk.CTk):
 
         items = self.queue_mgr.get_items()
         for idx, it in enumerate(items, start=1):
+            pages_display = f"{it.sheet_count} sheet" if it.is_multi_sheet_excel() else f"{it.page_count} trang"
+            detail_display = it.status_detail
+            if not detail_display and it.is_multi_sheet_excel():
+                detail_display = f"📑 Có {it.sheet_count} sheet (Hỗ trợ Tách sheet)"
+            elif not detail_display and it.is_multi_page_word():
+                detail_display = f"📄 Có {it.page_count} trang (Hỗ trợ Tách page)"
+
             values = (
                 idx,
                 it.filename,
                 it.file_type.upper(),
-                f"{it.page_count} trang",
+                pages_display,
                 "👁️ Xem & Sửa",
                 f"{it.copies} bản",
                 it.get_status_badge(),
-                it.status_detail,
+                detail_display,
                 it.filepath,
             )
             # Tag định màu trạng thái
@@ -968,7 +1032,7 @@ class ModernPrintApp(ctk.CTk):
         self.tree.tag_configure("failed", background="#7f1d1d", foreground="#fca5a5")
 
         # Cập nhật trạng thái nút Print Settings
-        if self.engine.state == EngineState.IDLE:
+        if self.engine.state == EngineState.IDLE and not self._is_splitting:
             self.btn_print_settings.configure(state="normal" if bool(items) else "disabled")
 
         # Cập nhật thống kê trên thanh tiêu đề và nhãn ước lượng giấy
@@ -986,6 +1050,8 @@ class ModernPrintApp(ctk.CTk):
         for s_idx in selected_indices:
             if s_idx < len(all_children):
                 self.tree.selection_add(all_children[s_idx])
+
+        self._update_split_button_state()
 
     def _select_tree_row_by_index(self, index: int):
         all_children = self.tree.get_children()
@@ -1242,7 +1308,8 @@ class ModernPrintApp(ctk.CTk):
             for idx, it in enumerate(items):
                 ext = os.path.splitext(it.filepath)[1].lower()
                 if (ext in [".doc", ".docx"] and target_ext in [".doc", ".docx"]) or \
-                   (ext in [".xls", ".xlsx"] and target_ext in [".xls", ".xlsx"]):
+                   (ext in [".xls", ".xlsx", ".xlsm"] and target_ext in [".xls", ".xlsx", ".xlsm"]) or \
+                   (ext == ".pdf" and target_ext == ".pdf"):
                     it.print_settings.update(settings)
                     self.queue_mgr.update_item_settings(idx, settings)
             self._add_log("Đã áp dụng Print Settings cho tất cả file cùng định dạng.", "success")
@@ -1271,7 +1338,223 @@ class ModernPrintApp(ctk.CTk):
         if row:
             if row not in self.tree.selection():
                 self.tree.selection_set(row)
+            items = self.queue_mgr.get_items()
+            indices = self._get_selected_tree_indices()
+            is_ready = self.engine.state == EngineState.IDLE and not self._is_splitting
+            can_split_excel = is_ready and any(
+                0 <= i < len(items) and items[i].is_multi_sheet_excel() for i in indices
+            )
+            can_split_word = is_ready and any(
+                0 <= i < len(items) and items[i].is_splittable_word() for i in indices
+            )
+            try:
+                self.context_menu.entryconfigure("📑 Tách Sheet Excel", state="normal" if can_split_excel else "disabled")
+                self.context_menu.entryconfigure("📄 Tách Page Word", state="normal" if can_split_word else "disabled")
+            except Exception:
+                pass
             self.context_menu.post(event.x_root, event.y_root)
+
+    # ================== TÁCH SHEET EXCEL & TÁCH PAGE WORD ==================
+
+    def _update_split_button_state(self):
+        """Cập nhật trạng thái nút Tách Sheet (Excel) và Tách Page (Word) theo mục đang chọn hoặc hàng đợi."""
+        if self.engine.state != EngineState.IDLE or self._is_splitting:
+            if hasattr(self, "btn_split_sheets"):
+                self.btn_split_sheets.configure(state="disabled")
+            if hasattr(self, "btn_split_pages"):
+                self.btn_split_pages.configure(state="disabled")
+            return
+
+        items = self.queue_mgr.get_items()
+        indices = self._get_selected_tree_indices()
+        pool = [items[i] for i in indices if 0 <= i < len(items)] if indices else items
+
+        can_split_excel = any(it.is_multi_sheet_excel() for it in pool)
+        can_split_word = any(it.is_splittable_word() for it in pool)
+
+        if hasattr(self, "btn_split_sheets"):
+            self.btn_split_sheets.configure(state="normal" if can_split_excel else "disabled")
+        if hasattr(self, "btn_split_pages"):
+            self.btn_split_pages.configure(state="normal" if can_split_word else "disabled")
+
+    def _on_split_sheets_click(self):
+        """Tách file Excel nhiều sheet đang chọn (hoặc trong hàng đợi) thành các file 1 sheet."""
+        self._start_split_job("excel")
+
+    def _on_split_pages_click(self):
+        """Tách file Word nhiều trang đang chọn (hoặc trong hàng đợi) thành các file 1 trang."""
+        self._start_split_job("word")
+
+    def _start_split_job(self, mode: str):
+        if self.engine.state != EngineState.IDLE or self._is_splitting:
+            return
+
+        items = self.queue_mgr.get_items()
+        if not items:
+            return
+
+        is_excel = mode == "excel"
+        predicate = (lambda it: it.is_multi_sheet_excel()) if is_excel else (lambda it: it.is_splittable_word())
+        unit_label = "sheet" if is_excel else "page"
+        file_desc = "Excel có nhiều sheet" if is_excel else "Word có nhiều trang"
+
+        indices = self._get_selected_tree_indices()
+        if indices:
+            target_items = [items[i] for i in indices if 0 <= i < len(items) and predicate(items[i])]
+            if not target_items:
+                messagebox.showinfo(
+                    "Thông báo",
+                    f"File đang chọn không phải là file {file_desc} (hoặc chỉ có 1 {unit_label}).",
+                )
+                return
+        else:
+            target_items = [it for it in items if predicate(it)]
+            if not target_items:
+                messagebox.showinfo(
+                    "Thông báo",
+                    f"Không có file {file_desc} nào trong hàng đợi.",
+                )
+                return
+
+        self._is_splitting = True
+        self._set_action_buttons_enabled(False)
+        kind_name = "Excel" if is_excel else "Word"
+        self.lbl_progress_status.configure(
+            text=f"⏳ Đang tách {unit_label} cho {len(target_items)} file {kind_name}..."
+        )
+        self._add_log(f"Bắt đầu tách {unit_label} cho {len(target_items)} file {kind_name}...", "info")
+
+        threading.Thread(
+            target=self._split_items_worker,
+            args=(target_items, mode),
+            daemon=True,
+        ).start()
+
+    def _split_items_worker(self, target_items: List[PrintItem], mode: str):
+        succeeded = []
+        failed = []
+        created_dirs = []
+        is_excel = mode == "excel"
+
+        for orig_item in target_items:
+            current_item = self.queue_mgr.get_item_by_id(orig_item.id)
+            if not current_item:
+                continue
+
+            if is_excel:
+                ok, split_results, msg = split_excel_sheets(current_item.filepath)
+            else:
+                ok, split_results, msg = split_word_pages(
+                    current_item.filepath,
+                    settings=current_item.print_settings,
+                )
+
+            if ok and split_results:
+                split_dir = os.path.dirname(split_results[0]["filepath"])
+                if split_dir and split_dir not in created_dirs:
+                    created_dirs.append(split_dir)
+
+                new_items: List[PrintItem] = []
+                for res in split_results:
+                    inherited_settings = dict(current_item.print_settings) if current_item.print_settings else {}
+                    if is_excel:
+                        if "print_pages" in inherited_settings and "entire workbook" in str(inherited_settings["print_pages"]).lower():
+                            inherited_settings["print_pages"] = ("Print Active Sheets", "Only print the active sheets")
+                        detail = f"📑 Sheet {res['index']}/{res['total']}: {res['sheet_name']}"
+                    else:
+                        inherited_settings.pop("pages_range", None)
+                        if "print_pages" in inherited_settings:
+                            inherited_settings["print_pages"] = ("Print All Pages", "The whole thing")
+                        detail = f"📄 Trang {res['page_number']}/{res['total']} (tách từ {current_item.filename})"
+
+                    new_item = PrintItem(
+                        filepath=res["filepath"],
+                        page_count=1,
+                        sheet_count=1,
+                        copies=current_item.copies,
+                        priority=current_item.priority,
+                        print_settings=inherited_settings,
+                        status_detail=detail,
+                    )
+                    new_items.append(new_item)
+
+                if self.queue_mgr.replace_item_with_items(current_item.id, new_items):
+                    succeeded.append((current_item.filename, len(new_items)))
+                else:
+                    failed.append((current_item.filename, "Không tìm thấy mục trong hàng đợi để cập nhật."))
+            else:
+                failed.append((current_item.filename, msg))
+
+        self.after(0, lambda: self._on_split_finished(mode, succeeded, failed, created_dirs))
+
+    def _on_split_finished(self, mode: str, succeeded, failed, created_dirs: List[str]):
+        self._split_temp_dirs.extend(created_dirs)
+        self._is_splitting = False
+        self._update_controls_for_state(self.engine.state)
+
+        is_excel = mode == "excel"
+        unit_label = "sheet" if is_excel else "trang"
+        icon = "📑" if is_excel else "📄"
+        kind_desc = "file Excel (mỗi file 1 sheet)" if is_excel else "file 1 trang"
+
+        for fname, count in succeeded:
+            self._add_log(
+                f"{icon} Đã tách '{fname}' thành {count} {kind_desc} trong hàng đợi.",
+                "success",
+            )
+        for fname, err in failed:
+            self._add_log(f"❌ Không thể tách {unit_label} '{fname}': {err}", "error")
+
+        if succeeded:
+            total_parts = sum(c for _, c in succeeded)
+            self.lbl_progress_status.configure(
+                text=f"Trạng thái: Đã tách xong {total_parts} {unit_label} — Sẵn sàng in"
+            )
+        else:
+            self.lbl_progress_status.configure(text="Trạng thái: Sẵn sàng bắt đầu")
+
+        if failed:
+            err_lines = "\n".join(f"• {fn}: {er}" for fn, er in failed)
+            messagebox.showwarning(
+                f"Tách {unit_label} chưa hoàn tất",
+                f"Một số file không thể tách {unit_label}:\n\n{err_lines}",
+            )
+
+    def _set_action_buttons_enabled(self, enabled: bool):
+        state = "normal" if enabled else "disabled"
+        has_items = bool(self.queue_mgr.get_items())
+        self.btn_start_print.configure(state=state)
+        self.btn_print_settings.configure(state=("normal" if (enabled and has_items) else "disabled"))
+        if hasattr(self, "btn_split_sheets"):
+            self.btn_split_sheets.configure(state="disabled")
+        if hasattr(self, "btn_split_pages"):
+            self.btn_split_pages.configure(state="disabled")
+        self.btn_add_files.configure(state=state)
+        self.btn_add_folder.configure(state=state)
+        self.btn_move_up.configure(state=state)
+        self.btn_move_down.configure(state=state)
+        self.btn_move_top.configure(state=state)
+        self.btn_move_bottom.configure(state=state)
+        self.btn_remove.configure(state=state)
+        self.btn_clear_all.configure(state=state)
+        self.btn_reset_status.configure(state=state)
+        if enabled:
+            self._update_split_button_state()
+
+    def _on_closing(self):
+        """Dọn dẹp thư mục tạm tách sheet và đóng ứng dụng an toàn."""
+        if self.engine.state in [EngineState.RUNNING, EngineState.PAUSED]:
+            if not messagebox.askyesno("Thoát ứng dụng", "Tiến trình in đang chạy. Bạn có chắc chắn muốn dừng và thoát không?"):
+                return
+            self.engine.stop()
+
+        for d in self._split_temp_dirs:
+            if d and os.path.isdir(d):
+                try:
+                    shutil.rmtree(d, ignore_errors=True)
+                except Exception:
+                    pass
+        self.destroy()
 
     # ================== ĐIỀU KHIỂN TIẾN TRÌNH IN ==================
 
@@ -1279,6 +1562,9 @@ class ModernPrintApp(ctk.CTk):
         self.lbl_delay_val.configure(text=f"{val:.1f}s")
 
     def _on_start_print_click(self):
+        if self._is_splitting:
+            messagebox.showinfo("Đang xử lý", "Vui lòng đợi quá trình tách sheet hoàn tất trước khi in!")
+            return
         if not self.selected_printer_name:
             messagebox.showwarning("Chưa chọn máy in", "Vui lòng chọn máy in trước khi bắt đầu!")
             return
@@ -1327,11 +1613,16 @@ class ModernPrintApp(ctk.CTk):
             self.btn_remove.configure(state="normal")
             self.btn_clear_all.configure(state="normal")
             self.btn_reset_status.configure(state="normal")
+            self._update_split_button_state()
         elif state == EngineState.RUNNING:
             self.btn_start_print.configure(state="disabled", text="Đang In...")
             self.btn_pause_print.configure(state="normal", text="⏸ Tạm Dừng", fg_color=("#ea580c", "#c2410c"))
             self.btn_stop_print.configure(state="normal")
             self.btn_print_settings.configure(state="disabled")
+            if hasattr(self, "btn_split_sheets"):
+                self.btn_split_sheets.configure(state="disabled")
+            if hasattr(self, "btn_split_pages"):
+                self.btn_split_pages.configure(state="disabled")
             self.btn_add_files.configure(state="disabled")
             self.btn_add_folder.configure(state="disabled")
             self.btn_move_up.configure(state="disabled")
@@ -1346,6 +1637,10 @@ class ModernPrintApp(ctk.CTk):
             self.btn_pause_print.configure(state="normal", text="▶ Tiếp Tục In", fg_color=("#0284c7", "#0369a1"))
             self.btn_stop_print.configure(state="normal")
             self.btn_print_settings.configure(state="disabled")
+            if hasattr(self, "btn_split_sheets"):
+                self.btn_split_sheets.configure(state="disabled")
+            if hasattr(self, "btn_split_pages"):
+                self.btn_split_pages.configure(state="disabled")
 
     def _on_progress_update(self, current: int, total: int, percent: float, filename: str):
         self.after(0, lambda: self._apply_progress(current, total, percent, filename))
