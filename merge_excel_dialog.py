@@ -440,9 +440,9 @@ class MergeExcelDialog(ctk.CTkToplevel):
         raw_out_name = self.entry_output_name.get().strip()
         if not raw_out_name:
             raw_out_name = suggest_merged_filename([e["filepath"] for e in self._entries])
-        stem, ext = os.path.splitext(raw_out_name)
+        stem = os.path.splitext(raw_out_name)[0]
         safe_stem = sanitize_filename_part(stem, max_len=90, default="Gop_Sheets")
-        out_filename = f"{safe_stem}.xlsx" if ext.lower() not in {".xlsx", ".xlsm"} else f"{safe_stem}{ext.lower()}"
+        out_filename = f"{safe_stem}.xlsx"
 
         output_path: Optional[str] = None
         if download_immediately:

@@ -173,8 +173,8 @@ def _resolve_output_destination(
     if output_path:
         final_path = os.path.abspath(output_path)
         root, ext = os.path.splitext(final_path)
-        if ext.lower() not in {".xlsx", ".xlsm"}:
-            final_path = f"{final_path}.xlsx"
+        if ext.lower() != ".xlsx":
+            final_path = f"{root}.xlsx" if ext else f"{final_path}.xlsx"
         os.makedirs(os.path.dirname(final_path), exist_ok=True)
         return final_path, False, ""
 
@@ -286,7 +286,7 @@ def _merge_via_excel_com(
         dest_wb.Close(False)
         dest_wb = None
 
-        shutil.move(staging_path, final_output_path)
+        os.replace(staging_path, final_output_path)
         return True, final_names, f"Đã gộp thành công {len(final_names)} sheet từ {len(normalized_sources)} file bằng Excel."
     except Exception as e:
         return False, [], f"Lỗi Excel COM khi gộp file: {e}"
@@ -436,8 +436,9 @@ def _merge_via_openpyxl(
             return False, [], f"Định dạng {ext} cần Microsoft Excel để gộp sheet."
 
     dest_wb = openpyxl.Workbook()
-    # Xóa sheet mặc định sau khi thêm sheet đầu tiên
     default_ws = dest_wb.active
+    if default_ws is not None:
+        dest_wb.remove(default_ws)
     used_final_lower: Set[str] = set()
     final_names: List[str] = []
     staging_path = os.path.join(
@@ -465,11 +466,9 @@ def _merge_via_openpyxl(
             finally:
                 src_wb.close()
 
-        if default_ws is not None and len(dest_wb.sheetnames) > 1:
-            dest_wb.remove(default_ws)
         dest_wb.active = 0
         dest_wb.save(staging_path)
-        shutil.move(staging_path, final_output_path)
+        os.replace(staging_path, final_output_path)
         return True, final_names, f"Đã gộp thành công {len(final_names)} sheet từ {len(normalized_sources)} file bằng openpyxl."
     except Exception as e:
         return False, [], f"Lỗi khi gộp file bằng openpyxl: {e}"
@@ -501,7 +500,7 @@ def merge_excel_files(
     Returns:
         (success, result_dict, message)
     """
-    normalized, _, err = _normalize_sources(sources, naming_mode=naming_mode)
+    normalized, planned_names, err = _normalize_sources(sources, naming_mode=naming_mode)
     if err:
         return False, {}, err
 
@@ -509,6 +508,15 @@ def merge_excel_files(
 
     # Ưu tiên Excel COM để giữ nguyên 100% chart, công thức, format và PageSetup
     ok, final_names, msg = _merge_via_excel_com(normalized, final_output_path)
+    if ok:
+        actual_names = get_excel_sheet_names(final_output_path)
+        if actual_names != planned_names:
+            msg = (
+                f"Excel chỉ ghi được {len(actual_names)} trong số {len(planned_names)} sheet dự kiến; "
+                "đang thử phương án gộp thay thế."
+            )
+            ok = False
+
     if not ok:
         all_openpyxl_supported = all(
             os.path.splitext(s["filepath"])[1].lower() in {".xlsx", ".xlsm"}
@@ -517,7 +525,15 @@ def merge_excel_files(
         if all_openpyxl_supported:
             ok_py, names_py, msg_py = _merge_via_openpyxl(normalized, final_output_path)
             if ok_py:
-                ok, final_names, msg = True, names_py, msg_py
+                actual_names = get_excel_sheet_names(final_output_path)
+                if actual_names == planned_names:
+                    ok, final_names, msg = True, names_py, msg_py
+                else:
+                    ok = False
+                    msg = (
+                        f"File sau khi gộp chỉ có {len(actual_names)} trong số "
+                        f"{len(planned_names)} sheet dự kiến."
+                    )
             else:
                 msg = msg_py
 
