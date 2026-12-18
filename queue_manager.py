@@ -114,6 +114,44 @@ class PrintQueueManager:
                     return True
             return False
 
+    def replace_items_with_item(self, item_ids: List[str], new_item: PrintItem) -> bool:
+        """Thay thế tập các mục theo ID bằng 1 mục mới tại vị trí mục đầu tiên được thay thế."""
+        id_set = set(item_ids or [])
+        target_abs = os.path.abspath(new_item.filepath)
+        with self._lock:
+            first_idx = None
+            remaining: List[PrintItem] = []
+            for idx, item in enumerate(self._items):
+                if item.id in id_set or os.path.abspath(item.filepath) == target_abs:
+                    if first_idx is None:
+                        first_idx = len(remaining)
+                    continue
+                remaining.append(item)
+
+            if first_idx is None:
+                remaining.append(new_item)
+            else:
+                remaining.insert(first_idx, new_item)
+
+            self._items = remaining
+            self._notify()
+            return True
+
+    def upsert_item(self, new_item: PrintItem) -> PrintItem:
+        """Thêm mới hoặc cập nhật mục có cùng đường dẫn tuyệt đối trong hàng đợi."""
+        target_abs = os.path.abspath(new_item.filepath)
+        with self._lock:
+            for idx, existing in enumerate(self._items):
+                if os.path.abspath(existing.filepath) == target_abs:
+                    new_item.refresh_file_info()
+                    self._items[idx] = new_item
+                    self._notify()
+                    return new_item
+            new_item.refresh_file_info()
+            self._items.append(new_item)
+            self._notify()
+            return new_item
+
     def remove_item(self, index: int) -> bool:
         with self._lock:
             if 0 <= index < len(self._items):

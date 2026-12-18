@@ -10,7 +10,9 @@ from typing import Dict, List, Optional
 
 import customtkinter as ctk
 
+from excel_merger import merge_excel_files
 from excel_splitter import split_excel_sheets
+from merge_excel_dialog import MergeExcelDialog
 from word_splitter import split_word_pages
 from models import PrintItem, PrintStatus
 from print_engine import EngineState, PrintEngine
@@ -279,51 +281,9 @@ class ModernPrintApp(ctk.CTk):
         )
         self.lbl_queue_title.grid(row=0, column=0, sticky="w", pady=(0, 6))
 
-        # Các nút thao tác với file
+        # Hàng 1: Quản lý hàng đợi & sắp xếp thứ tự
         btns_frame = ctk.CTkFrame(toolbar, fg_color="transparent")
-        btns_frame.grid(row=1, column=0, sticky="ew")
-
-        # Nút Print Settings nằm bên trái nút Thêm File (yêu cầu #4)
-        self.btn_print_settings = ctk.CTkButton(
-            btns_frame,
-            text="⚙️ Print Settings",
-            width=120,
-            height=30,
-            command=self._on_print_settings_click,
-            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
-            fg_color=("#6366f1", "#4f46e5"),
-            hover_color=("#4f46e5", "#4338ca"),
-            state="disabled",
-        )
-        self.btn_print_settings.pack(side="left", padx=3)
-
-        # Nút Tách Sheet cho file Excel nhiều sheet
-        self.btn_split_sheets = ctk.CTkButton(
-            btns_frame,
-            text="📑 Tách Sheet",
-            width=108,
-            height=30,
-            command=self._on_split_sheets_click,
-            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
-            fg_color=("#0d9488", "#0f766e"),
-            hover_color=("#0f766e", "#115e59"),
-            state="disabled",
-        )
-        self.btn_split_sheets.pack(side="left", padx=3)
-
-        # Nút Tách Page cho file Word nhiều trang
-        self.btn_split_pages = ctk.CTkButton(
-            btns_frame,
-            text="📄 Tách Page",
-            width=108,
-            height=30,
-            command=self._on_split_pages_click,
-            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
-            fg_color=("#7c3aed", "#6d28d9"),
-            hover_color=("#6d28d9", "#5b21b6"),
-            state="disabled",
-        )
-        self.btn_split_pages.pack(side="left", padx=3)
+        btns_frame.grid(row=1, column=0, sticky="ew", pady=(0, 4))
 
         self.btn_add_files = ctk.CTkButton(
             btns_frame,
@@ -434,6 +394,79 @@ class ModernPrintApp(ctk.CTk):
         )
         self.btn_reset_status.pack(side="left", padx=3)
 
+        # Hàng 2: Công cụ tài liệu (Print Settings, Tách/Gộp Sheet, Tách Page, Tải về thiết bị)
+        tools_frame = ctk.CTkFrame(toolbar, fg_color="transparent")
+        tools_frame.grid(row=2, column=0, sticky="ew")
+
+        self.btn_print_settings = ctk.CTkButton(
+            tools_frame,
+            text="⚙️ Print Settings",
+            width=124,
+            height=30,
+            command=self._on_print_settings_click,
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            fg_color=("#6366f1", "#4f46e5"),
+            hover_color=("#4f46e5", "#4338ca"),
+            state="disabled",
+        )
+        self.btn_print_settings.pack(side="left", padx=3)
+
+        # Nút Tách Sheet cho file Excel nhiều sheet
+        self.btn_split_sheets = ctk.CTkButton(
+            tools_frame,
+            text="📑 Tách Sheet",
+            width=112,
+            height=30,
+            command=self._on_split_sheets_click,
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            fg_color=("#0d9488", "#0f766e"),
+            hover_color=("#0f766e", "#115e59"),
+            state="disabled",
+        )
+        self.btn_split_sheets.pack(side="left", padx=3)
+
+        # Nút Gộp Sheet cho nhiều file Excel 1 sheet
+        self.btn_merge_sheets = ctk.CTkButton(
+            tools_frame,
+            text="🔗 Gộp Sheet",
+            width=112,
+            height=30,
+            command=self._on_merge_sheets_click,
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            fg_color=("#059669", "#047857"),
+            hover_color=("#047857", "#065f46"),
+            state="disabled",
+        )
+        self.btn_merge_sheets.pack(side="left", padx=3)
+
+        # Nút Tách Page cho file Word nhiều trang
+        self.btn_split_pages = ctk.CTkButton(
+            tools_frame,
+            text="📄 Tách Page",
+            width=112,
+            height=30,
+            command=self._on_split_pages_click,
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            fg_color=("#7c3aed", "#6d28d9"),
+            hover_color=("#6d28d9", "#5b21b6"),
+            state="disabled",
+        )
+        self.btn_split_pages.pack(side="left", padx=3)
+
+        # Nút Tải file về thiết bị (lưu bản sao từ hàng đợi / file vừa gộp/tách ra máy)
+        self.btn_download_files = ctk.CTkButton(
+            tools_frame,
+            text="💾 Tải Về Thiết Bị",
+            width=136,
+            height=30,
+            command=self._on_download_files_click,
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            fg_color=("#d97706", "#b45309"),
+            hover_color=("#b45309", "#92400e"),
+            state="disabled",
+        )
+        self.btn_download_files.pack(side="left", padx=3)
+
         # Bảng hiển thị hàng đợi (Treeview) - Được lưu vào self.table_container để có thể thu gọn khi mở Xem Trước
         self.table_container = ctk.CTkFrame(queue_card, fg_color="transparent")
         self.table_container.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 8))
@@ -490,7 +523,7 @@ class ModernPrintApp(ctk.CTk):
         # Gợi ý kéo thả file ở chân bảng
         drag_hint = ctk.CTkLabel(
             queue_card,
-            text="💡 Gợi ý: Kéo & thả file vào đây | Click 'Xem trước' để xem & sửa | Excel nhiều sheet hỗ trợ '📑 Tách Sheet' | Word nhiều trang hỗ trợ '📄 Tách Page'",
+            text="💡 Gợi ý: Kéo & thả file vào đây | '📑 Tách Sheet' / '🔗 Gộp Sheet' Excel | '💾 Tải Về Thiết Bị' để lưu file gộp/tách ra máy",
             font=ctk.CTkFont(family="Segoe UI", size=11, slant="italic"),
             text_color=("#64748b", "#94a3b8"),
         )
@@ -502,7 +535,9 @@ class ModernPrintApp(ctk.CTk):
         self.context_menu.add_command(label="🔢 Điều chỉnh số bản in...", command=self._edit_copies_selected)
         self.context_menu.add_command(label="⚙️ Print Settings...", command=self._on_print_settings_click)
         self.context_menu.add_command(label="📑 Tách Sheet Excel", command=self._on_split_sheets_click)
+        self.context_menu.add_command(label="🔗 Gộp Sheet Excel...", command=self._on_merge_sheets_click)
         self.context_menu.add_command(label="📄 Tách Page Word", command=self._on_split_pages_click)
+        self.context_menu.add_command(label="💾 Tải file về thiết bị...", command=self._on_download_files_click)
         self.context_menu.add_separator()
         self.context_menu.add_command(label="👁️ Mở bằng phần mềm mặc định", command=self._on_tree_double_click)
         self.context_menu.add_command(label="📂 Mở thư mục chứa file", command=self._open_file_directory)
@@ -1347,22 +1382,32 @@ class ModernPrintApp(ctk.CTk):
             can_split_word = is_ready and any(
                 0 <= i < len(items) and items[i].is_splittable_word() for i in indices
             )
+            selected_excels = [items[i] for i in indices if 0 <= i < len(items) and items[i].is_excel()]
+            all_excels = [it for it in items if it.is_excel()]
+            can_merge_excel = is_ready and (
+                len(selected_excels) >= 2 or (len(indices) < 2 and len(all_excels) >= 2)
+            )
+            can_download = is_ready and bool(indices)
             try:
                 self.context_menu.entryconfigure("📑 Tách Sheet Excel", state="normal" if can_split_excel else "disabled")
+                self.context_menu.entryconfigure("🔗 Gộp Sheet Excel...", state="normal" if can_merge_excel else "disabled")
                 self.context_menu.entryconfigure("📄 Tách Page Word", state="normal" if can_split_word else "disabled")
+                self.context_menu.entryconfigure("💾 Tải file về thiết bị...", state="normal" if can_download else "disabled")
             except Exception:
                 pass
             self.context_menu.post(event.x_root, event.y_root)
 
-    # ================== TÁCH SHEET EXCEL & TÁCH PAGE WORD ==================
+    # ================== TÁCH / GỘP SHEET EXCEL, TÁCH PAGE WORD & TẢI VỀ ==================
+
+    def _disable_doc_tool_buttons(self):
+        for attr in ("btn_split_sheets", "btn_merge_sheets", "btn_split_pages", "btn_download_files"):
+            if hasattr(self, attr):
+                getattr(self, attr).configure(state="disabled")
 
     def _update_split_button_state(self):
-        """Cập nhật trạng thái nút Tách Sheet (Excel) và Tách Page (Word) theo mục đang chọn hoặc hàng đợi."""
+        """Cập nhật trạng thái các nút Tách Sheet, Gộp Sheet, Tách Page và Tải Về."""
         if self.engine.state != EngineState.IDLE or self._is_splitting:
-            if hasattr(self, "btn_split_sheets"):
-                self.btn_split_sheets.configure(state="disabled")
-            if hasattr(self, "btn_split_pages"):
-                self.btn_split_pages.configure(state="disabled")
+            self._disable_doc_tool_buttons()
             return
 
         items = self.queue_mgr.get_items()
@@ -1371,11 +1416,19 @@ class ModernPrintApp(ctk.CTk):
 
         can_split_excel = any(it.is_multi_sheet_excel() for it in pool)
         can_split_word = any(it.is_splittable_word() for it in pool)
+        selected_excels = [items[i] for i in indices if 0 <= i < len(items) and items[i].is_excel()]
+        all_excels = [it for it in items if it.is_excel()]
+        can_merge_excel = len(selected_excels) >= 2 or (len(indices) < 2 and len(all_excels) >= 2)
+        can_download = bool(items)
 
         if hasattr(self, "btn_split_sheets"):
             self.btn_split_sheets.configure(state="normal" if can_split_excel else "disabled")
+        if hasattr(self, "btn_merge_sheets"):
+            self.btn_merge_sheets.configure(state="normal" if can_merge_excel else "disabled")
         if hasattr(self, "btn_split_pages"):
             self.btn_split_pages.configure(state="normal" if can_split_word else "disabled")
+        if hasattr(self, "btn_download_files"):
+            self.btn_download_files.configure(state="normal" if can_download else "disabled")
 
     def _on_split_sheets_click(self):
         """Tách file Excel nhiều sheet đang chọn (hoặc trong hàng đợi) thành các file 1 sheet."""
@@ -1520,15 +1573,295 @@ class ModernPrintApp(ctk.CTk):
                 f"Một số file không thể tách {unit_label}:\n\n{err_lines}",
             )
 
+    def _on_merge_sheets_click(self):
+        """Mở hộp thoại sắp xếp thứ tự và gộp nhiều file Excel (1 sheet) thành 1 file nhiều sheet."""
+        if self.engine.state != EngineState.IDLE or self._is_splitting:
+            return
+
+        items = self.queue_mgr.get_items()
+        indices = self._get_selected_tree_indices()
+        selected_excels = [items[i] for i in indices if 0 <= i < len(items) and items[i].is_excel()]
+
+        if len(selected_excels) >= 2:
+            target_items = selected_excels
+        else:
+            single_sheet_excels = [it for it in items if it.is_excel() and it.sheet_count == 1]
+            all_excels = [it for it in items if it.is_excel()]
+            target_items = single_sheet_excels if len(single_sheet_excels) >= 2 else all_excels
+
+        if len(target_items) < 2:
+            messagebox.showinfo(
+                "Thông báo",
+                "Cần ít nhất 2 file Excel trong hàng đợi (hoặc chọn ít nhất 2 file Excel) để gộp thành 1 file nhiều sheet.",
+            )
+            return
+
+        initial_entries = [
+            {"filepath": it.filepath, "queue_item_id": it.id}
+            for it in target_items
+            if os.path.isfile(it.filepath)
+        ]
+        if len(initial_entries) < 2:
+            messagebox.showwarning("Thiếu file", "Không tìm thấy đủ 2 file Excel hợp lệ trên ổ đĩa để gộp.")
+            return
+
+        MergeExcelDialog(
+            parent=self,
+            initial_entries=initial_entries,
+            on_confirm=self._start_merge_job,
+        )
+
+    def _start_merge_job(self, payload: dict):
+        if self.engine.state != EngineState.IDLE or self._is_splitting:
+            return
+
+        sources = payload.get("sources", [])
+        if len(sources) < 2:
+            return
+
+        self._is_splitting = True
+        self._set_action_buttons_enabled(False)
+        self.lbl_progress_status.configure(
+            text=f"⏳ Đang gộp {len(sources)} file Excel theo đúng thứ tự..."
+        )
+        self._add_log(
+            f"🔗 Bắt đầu gộp {len(sources)} file Excel thành 1 file nhiều sheet...",
+            "info",
+        )
+
+        threading.Thread(
+            target=self._merge_items_worker,
+            args=(payload,),
+            daemon=True,
+        ).start()
+
+    def _merge_items_worker(self, payload: dict):
+        ok, result, msg = merge_excel_files(
+            sources=payload["sources"],
+            output_path=payload.get("output_path"),
+            naming_mode=payload.get("naming_mode", "sheet_name"),
+        )
+        self.after(0, lambda: self._on_merge_finished(payload, ok, result, msg))
+
+    def _on_merge_finished(self, payload: dict, ok: bool, result: dict, msg: str):
+        self._is_splitting = False
+        if ok and result.get("is_temp") and result.get("temp_dir"):
+            self._split_temp_dirs.append(result["temp_dir"])
+
+        if not ok or not result:
+            self._update_controls_for_state(self.engine.state)
+            self.lbl_progress_status.configure(text="Trạng thái: Gộp file thất bại")
+            self._add_log(f"❌ Không thể gộp file Excel: {msg}", "error")
+            messagebox.showerror("Lỗi gộp file Excel", msg)
+            return
+
+        merged_path = result["filepath"]
+        # Nếu là file tạm và user muốn tên file hiển thị đúng tên đã đặt trong dialog
+        desired_name = payload.get("output_filename")
+        if result.get("is_temp") and desired_name and os.path.basename(merged_path) != desired_name:
+            renamed_path = os.path.join(os.path.dirname(merged_path), desired_name)
+            try:
+                if os.path.abspath(renamed_path) != os.path.abspath(merged_path):
+                    os.replace(merged_path, renamed_path)
+                    merged_path = renamed_path
+                    result["filepath"] = merged_path
+                    result["filename"] = os.path.basename(merged_path)
+            except Exception:
+                pass
+
+        sheet_count = result.get("sheet_count", 1)
+        sheet_names = result.get("sheet_names", [])
+        preview_sheets = ", ".join(sheet_names[:4]) + ("..." if len(sheet_names) > 4 else "")
+        saved_hint = "Đã lưu về thiết bị" if not result.get("is_temp") else "Nhấn '💾 Tải Về Thiết Bị' để lưu ra máy"
+
+        if payload.get("add_to_queue") or payload.get("replace_sources"):
+            new_item = PrintItem(
+                filepath=merged_path,
+                page_count=sheet_count,
+                sheet_count=sheet_count,
+                print_settings={"print_pages": ("Print Entire Workbook", "Print the entire workbook")},
+                status_detail=f"🔗 Gộp {sheet_count} sheet ({preview_sheets}) • {saved_hint}",
+            )
+            if payload.get("replace_sources") and payload.get("source_queue_item_ids"):
+                self.queue_mgr.replace_items_with_item(payload["source_queue_item_ids"], new_item)
+            else:
+                self.queue_mgr.upsert_item(new_item)
+
+        self._update_controls_for_state(self.engine.state)
+        self.lbl_progress_status.configure(
+            text=f"Trạng thái: Đã gộp xong {sheet_count} sheet thành '{result['filename']}'"
+        )
+        self._add_log(
+            f"🔗 {msg} File gộp: '{result['filename']}' ({sheet_count} sheet theo thứ tự: {', '.join(sheet_names)})",
+            "success",
+        )
+
+        if payload.get("download_immediately"):
+            self._add_log(f"💾 Đã lưu file gộp về thiết bị: {merged_path}", "success")
+            open_folder = messagebox.askyesno(
+                "Gộp & Tải về thành công",
+                f"Đã gộp thành công {sheet_count} sheet từ {result['source_count']} file theo đúng thứ tự!\n\n"
+                f"Thứ tự sheet: {', '.join(sheet_names)}\n"
+                f"Đã lưu về thiết bị tại:\n{merged_path}\n\n"
+                "Bạn có muốn mở thư mục chứa file vừa tải không?",
+            )
+            if open_folder:
+                self._reveal_path_in_explorer(merged_path)
+        else:
+            save_now = messagebox.askyesno(
+                "Gộp file thành công",
+                f"Đã gộp thành công {sheet_count} sheet từ {result['source_count']} file theo đúng thứ tự!\n\n"
+                f"Thứ tự sheet: {', '.join(sheet_names)}\n\n"
+                "Bạn có muốn tải/lưu file gộp này về thiết bị ngay bây giờ không?",
+            )
+            if save_now:
+                self._download_filepath_to_device(merged_path, default_name=result["filename"])
+
+    def _reveal_path_in_explorer(self, filepath: str):
+        """Mở Windows Explorer và trỏ tới file vừa lưu."""
+        try:
+            abs_p = os.path.abspath(filepath)
+            if os.path.isfile(abs_p):
+                subprocess.run(["explorer", "/select,", abs_p])
+            elif os.path.isdir(os.path.dirname(abs_p)):
+                subprocess.run(["explorer", os.path.dirname(abs_p)])
+        except Exception:
+            pass
+
+    def _download_filepath_to_device(self, src_filepath: str, default_name: Optional[str] = None) -> bool:
+        """Hộp thoại Lưu/Tải 1 file từ hàng đợi (file gộp, file tách hoặc file gốc) về vị trí tùy chọn trên thiết bị."""
+        if not src_filepath or not os.path.isfile(src_filepath):
+            messagebox.showerror("Lỗi", f"Không tìm thấy file nguồn:\n{src_filepath}")
+            return False
+
+        filename = default_name or os.path.basename(src_filepath)
+        ext = os.path.splitext(filename)[1].lower() or ".xlsx"
+        filetypes = []
+        if ext in (".xlsx", ".xlsm", ".xls"):
+            filetypes.append(("Bảng tính Excel", f"*{ext}"))
+        elif ext in (".docx", ".doc"):
+            filetypes.append(("Tài liệu Word", f"*{ext}"))
+        elif ext == ".pdf":
+            filetypes.append(("Tài liệu PDF", "*.pdf"))
+        filetypes.append(("Tất cả các tệp", "*.*"))
+
+        dest_path = filedialog.asksaveasfilename(
+            title="Tải file về thiết bị",
+            initialfile=filename,
+            defaultextension=ext,
+            filetypes=filetypes,
+        )
+        if not dest_path:
+            return False
+
+        abs_src = os.path.abspath(src_filepath)
+        abs_dest = os.path.abspath(dest_path)
+        if abs_src == abs_dest:
+            messagebox.showinfo("Thông báo", f"File đã nằm sẵn tại vị trí này:\n{abs_dest}")
+            return True
+
+        try:
+            os.makedirs(os.path.dirname(abs_dest), exist_ok=True)
+            shutil.copy2(abs_src, abs_dest)
+            self._add_log(f"💾 Đã tải file '{filename}' về thiết bị: {abs_dest}", "success")
+            if messagebox.askyesno(
+                "Tải về thành công",
+                f"Đã tải file về thiết bị thành công!\n\nĐường dẫn: {abs_dest}\n\nBạn có muốn mở thư mục chứa file không?",
+            ):
+                self._reveal_path_in_explorer(abs_dest)
+            return True
+        except Exception as e:
+            self._add_log(f"❌ Lỗi khi tải file '{filename}' về thiết bị: {e}", "error")
+            messagebox.showerror("Lỗi tải file", f"Không thể lưu file về thiết bị:\n{e}")
+            return False
+
+    def _on_download_files_click(self):
+        """Tải 1 hoặc nhiều file đang chọn (hoặc trong hàng đợi) ngược về thiết bị."""
+        if self.engine.state != EngineState.IDLE or self._is_splitting:
+            return
+
+        items = self.queue_mgr.get_items()
+        if not items:
+            messagebox.showinfo("Thông báo", "Hàng đợi đang trống.")
+            return
+
+        indices = self._get_selected_tree_indices()
+        if indices:
+            target_items = [items[i] for i in indices if 0 <= i < len(items)]
+        elif len(items) == 1:
+            target_items = [items[0]]
+        else:
+            if not messagebox.askyesno(
+                "Tải nhiều file về thiết bị",
+                f"Bạn chưa chọn dòng cụ thể nào.\nBạn có muốn tải toàn bộ {len(items)} file trong hàng đợi về một thư mục trên thiết bị không?",
+            ):
+                return
+            target_items = list(items)
+
+        if len(target_items) == 1:
+            self._download_filepath_to_device(target_items[0].filepath, default_name=target_items[0].filename)
+            return
+
+        dest_dir = filedialog.askdirectory(
+            title=f"Chọn thư mục trên thiết bị để tải {len(target_items)} file về",
+        )
+        if not dest_dir:
+            return
+
+        saved_paths: List[str] = []
+        errors: List[str] = []
+        used_names = set()
+
+        for it in target_items:
+            if not os.path.isfile(it.filepath):
+                errors.append(f"{it.filename}: File nguồn không tồn tại")
+                continue
+
+            stem, ext = os.path.splitext(it.filename)
+            candidate = it.filename
+            dup = 2
+            while candidate.lower() in used_names or os.path.exists(os.path.join(dest_dir, candidate)):
+                if os.path.abspath(it.filepath) == os.path.abspath(os.path.join(dest_dir, candidate)):
+                    break
+                candidate = f"{stem} ({dup}){ext}"
+                dup += 1
+            used_names.add(candidate.lower())
+
+            dest_path = os.path.join(dest_dir, candidate)
+            try:
+                if os.path.abspath(it.filepath) != os.path.abspath(dest_path):
+                    shutil.copy2(it.filepath, dest_path)
+                saved_paths.append(dest_path)
+            except Exception as e:
+                errors.append(f"{it.filename}: {e}")
+
+        if saved_paths:
+            self._add_log(
+                f"💾 Đã tải {len(saved_paths)} file về thư mục trên thiết bị: {dest_dir}",
+                "success",
+            )
+        if errors:
+            self._add_log(f"❌ Một số file không thể tải về: {'; '.join(errors)}", "error")
+            messagebox.showwarning(
+                "Tải về hoàn tất (có cảnh báo)",
+                f"Đã lưu {len(saved_paths)}/{len(target_items)} file vào:\n{dest_dir}\n\nLỗi:\n" + "\n".join(errors),
+            )
+        elif saved_paths:
+            if messagebox.askyesno(
+                "Tải về thành công",
+                f"Đã tải thành công {len(saved_paths)} file về thiết bị tại:\n{dest_dir}\n\nBạn có muốn mở thư mục này không?",
+            ):
+                try:
+                    subprocess.run(["explorer", os.path.abspath(dest_dir)])
+                except Exception:
+                    pass
+
     def _set_action_buttons_enabled(self, enabled: bool):
         state = "normal" if enabled else "disabled"
         has_items = bool(self.queue_mgr.get_items())
         self.btn_start_print.configure(state=state)
         self.btn_print_settings.configure(state=("normal" if (enabled and has_items) else "disabled"))
-        if hasattr(self, "btn_split_sheets"):
-            self.btn_split_sheets.configure(state="disabled")
-        if hasattr(self, "btn_split_pages"):
-            self.btn_split_pages.configure(state="disabled")
+        self._disable_doc_tool_buttons()
         self.btn_add_files.configure(state=state)
         self.btn_add_folder.configure(state=state)
         self.btn_move_up.configure(state=state)
@@ -1619,10 +1952,7 @@ class ModernPrintApp(ctk.CTk):
             self.btn_pause_print.configure(state="normal", text="⏸ Tạm Dừng", fg_color=("#ea580c", "#c2410c"))
             self.btn_stop_print.configure(state="normal")
             self.btn_print_settings.configure(state="disabled")
-            if hasattr(self, "btn_split_sheets"):
-                self.btn_split_sheets.configure(state="disabled")
-            if hasattr(self, "btn_split_pages"):
-                self.btn_split_pages.configure(state="disabled")
+            self._disable_doc_tool_buttons()
             self.btn_add_files.configure(state="disabled")
             self.btn_add_folder.configure(state="disabled")
             self.btn_move_up.configure(state="disabled")
@@ -1637,10 +1967,7 @@ class ModernPrintApp(ctk.CTk):
             self.btn_pause_print.configure(state="normal", text="▶ Tiếp Tục In", fg_color=("#0284c7", "#0369a1"))
             self.btn_stop_print.configure(state="normal")
             self.btn_print_settings.configure(state="disabled")
-            if hasattr(self, "btn_split_sheets"):
-                self.btn_split_sheets.configure(state="disabled")
-            if hasattr(self, "btn_split_pages"):
-                self.btn_split_pages.configure(state="disabled")
+            self._disable_doc_tool_buttons()
 
     def _on_progress_update(self, current: int, total: int, percent: float, filename: str):
         self.after(0, lambda: self._apply_progress(current, total, percent, filename))
